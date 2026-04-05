@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <title>Accidents vélo Paris</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css"/>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster/dist/MarkerCluster.css"/>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster/dist/MarkerCluster.Default.css"/>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: sans-serif; }
+
+
+    #map { height: 100vh; width: 100%; }
+
+    #panel {
+      position: absolute;
+      top: 20px; right: 20px;
+      z-index: 1000;
+      background: white;
+      padding: 16px;
+      border-radius: 8px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.2);
+      min-width: 220px;
+    }
+    #panel h2 { font-size: 14px; margin-bottom: 12px; color: #333; }
+    #panel label { font-size: 12px; color: #666; display: block; margin-top: 8px; }
+    #panel select { width: 100%; margin-top: 4px; padding: 4px; font-size: 13px; }
+    #stats {
+      margin-top: 12px;
+      font-size: 12px;
+      color: #444;
+      border-top: 1px solid #eee;
+      padding-top: 10px;
+    }
+    #stats-detail div { margin-top: 4px; }
+    #legende { margin-top: 12px; border-top: 1px solid #eee; padding-top: 10px; }
+    #legende .leg-title { font-size: 12px; color: #666; margin-bottom: 6px; }
+    #legende .leg-item {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      color: #444;
+      margin-top: 4px;
+    }
+    #legende .leg-dot {
+      width: 10px; height: 10px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .leaflet-interactive:focus {
+    outline: none !important;
+    }
+
+    
+  </style>
+</head>
+<body>
+
+<div id="map"></div>
+
+<div id="panel">
+  <h2>🚲 Accidents vélo à Paris</h2>
+
+  <label>Gravité</label>
+  <select id="filtre-gravite">
+    <option value="tous">Toutes</option>
+    <option value="Blessé léger">Blessé léger</option>
+    <option value="Blessé hospitalisé">Blessé hospitalisé</option>
+    <option value="Tué">Tué</option>
+    <option value="Indemne">Indemne</option>
+  </select>
+
+  <label>Année</label>
+  <select id="filtre-annee">
+    <option value="tous">Toutes</option>
+  </select>
+
+  <div id="stats">
+    <div><span id="nb" style="font-weight:bold; color:#e74c3c">0</span> accidents affichés</div>
+    <div id="stats-detail"></div>
+  </div>
+
+  <div id="legende">
+    <div class="leg-title">Légende</div>
+    <div class="leg-item"><span class="leg-dot" style="background:#c0392b"></span> Tué</div>
+    <div class="leg-item"><span class="leg-dot" style="background:#e67e22"></span> Blessé hospitalisé</div>
+    <div class="leg-item"><span class="leg-dot" style="background:#f1c40f"></span> Blessé léger</div>
+    <div class="leg-item"><span class="leg-dot" style="background:#2ecc71"></span> Indemne</div>
+  </div>
+</div>
+
+<script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet.markercluster/dist/leaflet.markercluster.js"></script>
+<script>
+
+// --- Initialisation carte ---
+const map = L.map('map').setView([48.8566, 2.3522], 12)
+L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png', {
+  attribution: '© CartoDB © OpenStreetMap'
+}).addTo(map)
+
+// --- Couleurs par gravité ---
+function couleurGravite(gravite) {
+  switch(gravite) {
+    case "Tué":                return "#c0392b"
+    case "Blessé hospitalisé": return "#e67e22"
+    case "Blessé léger":       return "#f1c40f"
+    case "Indemne":            return "#2ecc71"
+    default:                   return "#95a5a6"
+  }
+}
+
+function creerMarker(feature, latlng) {
+  return L.circleMarker(latlng, {
+    radius: 6,
+    fillColor: couleurGravite(feature.properties.Gravité),
+    color: "white",
+    weight: 1,
+    fillOpacity: 0.85
+  })
+}
+
+// --- Choroplèthe arrondissements ---
+function getColorArr(n) {
+  return n > 400 ? '#800026' :
+         n > 300 ? '#BD0026' :
+         n > 200 ? '#E31A1C' :
+         n > 100 ? '#FC4E2A' :
+         n > 50  ? '#FD8D3C' :
+                   '#FED976'
+}
+
+fetch('arrondissements_w_accidents.geojson')
+  .then(r => r.json())
+  .then(data => {
+    L.geoJSON(data, {
+      style: feature => ({
+        fillColor: getColorArr(feature.properties.Gravité_count),
+        fillOpacity: 0.35,
+        color: 'white',
+        weight: 1.5
+      }),
+      onEachFeature: (feature, layer) => {
+        layer.bindTooltip(
+          `${feature.properties["Numero_darr"]}e arrondissement<br>${feature.properties.Gravité_count ?? "?"} accidents`,
+          { sticky: true }
+        )
+
+        layer.on('mouseover', function() {
+          this.setStyle({
+            fillOpacity: 0.6,
+            weight: 2,
+            color: 'white'
+          })
+        })
+
+        layer.on('mouseout', function() {
+          this.setStyle({
+            fillOpacity: 0.35,
+            weight: 1.5,
+            color: 'white'
+          })
+        })
+            layer.on('click', function() {
+            this.setStyle({
+            fillOpacity: 0.6,
+            weight: 2,
+            color: 'white'
+          })
+        })
+      }
+    }).addTo(map)
+  })
+  .catch(() => {})
+
+// --- Chargement du GeoJSON accidents ---
+let donneesAccidents = null
+let cluster = L.markerClusterGroup()
+map.addLayer(cluster)
+
+fetch('accidents_velo_paris.geojson')
+  .then(r => r.json())
+  .then(data => {
+    donneesAccidents = data
+
+    // Remplir le filtre années dynamiquement
+    const annees = [...new Set(data.features
+      .map(f => f.properties.Date?.slice(0, 4))
+      .filter(Boolean)
+    )].sort()
+
+    const selectAnnee = document.getElementById('filtre-annee')
+    annees.forEach(a => {
+      const opt = document.createElement('option')
+      opt.value = a
+      opt.textContent = a
+      selectAnnee.appendChild(opt)
+    })
+
+    afficherAccidents()
+  })
+
+// --- Affichage filtré ---
+function afficherAccidents() {
+  const gravite = document.getElementById('filtre-gravite').value
+  const annee = document.getElementById('filtre-annee').value
+
+  cluster.clearLayers()
+
+  const filtre = L.geoJSON(donneesAccidents, {
+    filter: f => {
+      const okGravite = gravite === 'tous' || f.properties.Gravité === gravite
+      const okAnnee = annee === 'tous' || f.properties.Date?.startsWith(annee)
+      return okGravite && okAnnee
+    },
+    pointToLayer: creerMarker,
+    onEachFeature: (feature, layer) => {
+      const p = feature.properties
+      layer.bindPopup(`
+        <b>${p.Adresse}</b><br>
+        📅 ${p.Date}<br>
+        🚦 ${p.Gravité}<br>
+        👤 ${p.Genre}, ${p.Age} ans<br>
+        📍 ${p["Nom arrondissement"]}
+      `)
+    }
+  })
+
+  cluster.addLayer(filtre)
+
+  // Compteur principal
+  document.getElementById('nb').textContent = filtre.getLayers().length
+
+  // Comptage par gravité
+  const gravites = {}
+  filtre.getLayers().forEach(l => {
+    const g = l.feature.properties.Gravité || "Inconnu"
+    gravites[g] = (gravites[g] || 0) + 1
+  })
+  document.getElementById('stats-detail').innerHTML = Object.entries(gravites)
+    .sort((a, b) => b[1] - a[1])
+    .map(([g, n]) => `<div style="color:${couleurGravite(g)}">● ${g} : ${n}</div>`)
+    .join('')
+}
+
+// --- Écouteurs filtres ---
+document.getElementById('filtre-gravite').addEventListener('change', afficherAccidents)
+document.getElementById('filtre-annee').addEventListener('change', afficherAccidents)
+
+</script>
+</body>
+</html>
